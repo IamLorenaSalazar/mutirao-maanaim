@@ -1,11 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, Bus, Download, FileText, LayoutDashboard, ListChecks, RefreshCw, RotateCcw, Save, Users, X,
+  ArrowDown, ArrowUp, ArrowUpDown, Bus, Download, FileText, LayoutDashboard, ListChecks, Pencil, RefreshCw, RotateCcw, Save, Users, X,
 } from 'lucide-react';
-import { CHEGADAS, lerOrdemResumo, PERFIL_ADMIN, TIPOS_IDA, type Inscricao, type OrdemResumo } from '../../shared/tipos';
+import {
+  CHEGADAS, DEMAIS_VAZIO, lerOrdemResumo, PERFIL_ADMIN, TIPOS_IDA,
+  type ChaveChegada, type DemaisLocalidades, type Inscricao, type OrdemResumo,
+} from '../../shared/tipos';
 import { dataISOparaBR } from '../../shared/validacao';
 import { chamar, mensagemDe } from '../api';
-import { Aviso, Botao, Carregando, Cartao, cx } from '../components/ui';
+import { Aviso, Botao, Campo, Carregando, Cartao, cx, Entrada } from '../components/ui';
 import type { ContextoPainel } from './Painel';
 import { ativas, baixarExcel, horaCurta, usarInscricoes } from './comum';
 import { extrasDoPainel } from './Inscricoes';
@@ -91,7 +94,7 @@ const Selo = ({ children }: { children: ReactNode }) => (
 
 const Vazio = () => <p className="text-slate-500">Nenhum dado ainda.</p>;
 
-function Barras({ linhas, limite, total }: { linhas: Linhas; limite?: number; total?: boolean }) {
+function Barras({ linhas, limite, total, detalhe }: { linhas: Linhas; limite?: number; total?: boolean; detalhe?: Record<string, string> }) {
   const [todas, setTodas] = useState(false);
   if (!linhas.length) return <Vazio />;
   const maior = Math.max(...linhas.map(([, n]) => n));
@@ -103,6 +106,7 @@ function Barras({ linhas, limite, total }: { linhas: Linhas; limite?: number; to
           <li key={k} className="flex items-start gap-3 py-2">
             <div className="min-w-0 flex-1 text-slate-700">
               <span className="block">{k}</span>
+              {detalhe?.[k] && <span className="block text-xs text-slate-500">{detalhe[k]}</span>}
               <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden>
                 <span className="block h-full rounded-full bg-primaria/70" style={{ width: `${maior ? Math.round((n / maior) * 100) : 0}%` }} />
               </span>
@@ -163,37 +167,145 @@ function Grupos({ grupos, lugares }: { grupos: GrupoVan[]; lugares: number }) {
   );
 }
 
-function Numeros({ ativasN, pendentes, confirmadas, canceladas }: { ativasN: number; pendentes: number; confirmadas: number; canceladas: number }) {
-  const pct = (n: number) => (ativasN ? Math.round((n / ativasN) * 100) : 0);
+const rotuloChegada = (c: string) => c.replace('Chegarei ', '').replace(/^./, (l) => l.toUpperCase());
+const somaChegadas = (d: DemaisLocalidades) => Object.values(d.chegadas).reduce((s, n) => s + n, 0);
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+interface PropsNumeros {
+  regiao: string;
+  /** Inscrições da região pelo app (ativas ou só confirmadas, conforme o filtro). */
+  daRegiao: number;
+  demais: DemaisLocalidades;
+  pendentes: number;
+  confirmadas: number;
+  canceladas: number;
+  soConfirmadas: boolean;
+  /** Presente quando a pessoa pode editar os números das demais localidades. */
+  aoSalvarDemais?: (d: DemaisLocalidades) => Promise<void>;
+}
+
+function Numeros({ regiao, daRegiao, demais, pendentes, confirmadas, canceladas, soConfirmadas, aoSalvarDemais }: PropsNumeros) {
+  const [editando, setEditando] = useState(false);
+  const total = daRegiao + demais.total;
+  const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
+  const somaPrevisao = somaChegadas(demais);
   const itens = [
-    { rotulo: 'Inscrições ativas', valor: ativasN, nota: '' },
-    { rotulo: 'Pendentes', valor: pendentes, nota: `${pct(pendentes)}%` },
-    { rotulo: 'Confirmadas', valor: confirmadas, nota: `${pct(confirmadas)}%` },
-    { rotulo: 'Canceladas ou recusadas', valor: canceladas, nota: 'fora da conta' },
+    { rotulo: 'Total de inscritos', valor: total, nota: `${regiao} + demais localidades`, destaque: true },
+    { rotulo: `Total ${regiao}`, valor: daRegiao, nota: `${soConfirmadas ? 'confirmadas' : 'inscrições ativas'} pelo app · ${pct(daRegiao)}%` },
+    { rotulo: 'Total demais localidades', valor: demais.total, nota: `informado pela organização · ${pct(demais.total)}%` },
   ];
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-3">
         {itens.map((i) => (
-          <div key={i.rotulo} className="rounded-xl bg-slate-50 p-4">
+          <div key={i.rotulo} className={cx('rounded-xl p-4', i.destaque ? 'bg-primaria/5 ring-1 ring-primaria/15' : 'bg-slate-50')}>
             <p className="text-sm font-medium text-slate-500">{i.rotulo}</p>
-            <p className="font-destaque text-3xl font-extrabold tracking-tight text-slate-900 tabular-nums">{i.valor}</p>
-            {i.nota && <p className="text-xs font-medium text-slate-400">{i.nota}</p>}
+            <p className={cx('font-destaque text-3xl font-extrabold tracking-tight tabular-nums', i.destaque ? 'text-primaria' : 'text-slate-900')}>{i.valor}</p>
+            <p className="text-xs font-medium text-slate-400">{i.nota}</p>
           </div>
         ))}
       </div>
-      {ativasN > 0 && (
+      {total > 0 && (
         <>
           <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100" aria-hidden>
-            <span className="bg-amber-500" style={{ width: `${pct(pendentes)}%` }} />
-            <span className="bg-emerald-600" style={{ width: `${pct(confirmadas)}%` }} />
+            <span className="bg-primaria" style={{ width: `${pct(daRegiao)}%` }} />
+            <span className="bg-amber-500" style={{ width: `${pct(demais.total)}%` }} />
           </div>
-          <div className="flex gap-4 text-xs text-slate-500">
-            <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-amber-500" /> Pendentes</span>
-            <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-emerald-600" /> Confirmadas</span>
+          <div className="flex flex-wrap gap-4 text-xs text-slate-500">
+            <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-primaria" /> {regiao}</span>
+            <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-amber-500" /> Demais localidades</span>
           </div>
         </>
       )}
+      <p className="text-sm text-slate-600">
+        <b>{regiao} pelo app:</b> {plural(pendentes, 'pendente', 'pendentes')} · {plural(confirmadas, 'confirmada', 'confirmadas')} ·{' '}
+        {canceladas} {canceladas === 1 ? 'cancelada ou recusada' : 'canceladas ou recusadas'} (fora da conta)
+      </p>
+      {demais.total > 0 && somaPrevisao !== demais.total && !editando && (
+        <Aviso tipo="alerta">
+          A previsão de chegada das demais localidades soma {somaPrevisao}, mas o total informado é {demais.total}.
+        </Aviso>
+      )}
+      {aoSalvarDemais && !editando && (
+        <Botao variante="secundario" onClick={() => setEditando(true)}>
+          <Pencil className="size-4" aria-hidden /> Preencher demais localidades
+        </Botao>
+      )}
+      {aoSalvarDemais && editando && (
+        <EditorDemais inicial={demais} aoCancelar={() => setEditando(false)}
+          aoSalvar={async (d) => { await aoSalvarDemais(d); setEditando(false); }} />
+      )}
+    </div>
+  );
+}
+
+function EditorDemais({ inicial, aoSalvar, aoCancelar }: {
+  inicial: DemaisLocalidades; aoSalvar: (d: DemaisLocalidades) => Promise<void>; aoCancelar: () => void;
+}) {
+  // Guardado como texto para o campo poder ficar vazio enquanto a pessoa digita.
+  const [total, setTotal] = useState(inicial.total ? String(inicial.total) : '');
+  const [chegadas, setChegadas] = useState<Record<ChaveChegada, string>>(
+    Object.fromEntries(Object.entries(inicial.chegadas).map(([k, n]) => [k, n ? String(n) : ''])) as Record<ChaveChegada, string>,
+  );
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState('');
+  const numero = (t: string) => Math.max(0, Math.floor(Number(t) || 0));
+  const somaPrevisao = Object.values(chegadas).reduce((s, t) => s + numero(t), 0);
+  const totalN = numero(total);
+  const soDigitos = (t: string) => t.replace(/\D/g, '').slice(0, 6);
+
+  async function salvar() {
+    setSalvando(true);
+    setErro('');
+    try {
+      await aoSalvar({
+        total: totalN,
+        chegadas: Object.fromEntries(Object.entries(chegadas).map(([k, t]) => [k, numero(t)])) as Record<ChaveChegada, number>,
+      });
+    } catch (e) {
+      setErro(mensagemDe(e));
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+      <div>
+        <h4 className="font-bold text-slate-900">Demais localidades</h4>
+        <p className="text-sm text-slate-600">Voluntários de fora da região que não se inscrevem pelo app. Os números valem para todos os usuários do painel.</p>
+      </div>
+      <Campo rotulo="Total de voluntários das demais localidades" id="demais-total">
+        <Entrada id="demais-total" inputMode="numeric" value={total} placeholder="0" className="max-w-40"
+          onChange={(e) => setTotal(soDigitos(e.target.value))} />
+      </Campo>
+      <fieldset className="space-y-2">
+        <legend className="font-semibold text-slate-800">Previsão de horário de chegada</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(Object.entries(CHEGADAS) as [ChaveChegada, string][]).map(([k, c]) => (
+            <label key={k} className="flex items-center justify-between gap-3 rounded-xl bg-white px-3 py-2">
+              <span className="text-slate-700">{rotuloChegada(c)}</span>
+              <Entrada inputMode="numeric" value={chegadas[k]} placeholder="0" className="!w-24 text-right"
+                aria-label={`Pessoas das demais localidades: ${rotuloChegada(c)}`}
+                onChange={(e) => setChegadas((x) => ({ ...x, [k]: soDigitos(e.target.value) }))} />
+            </label>
+          ))}
+        </div>
+        <p className={cx('text-sm', somaPrevisao === totalN ? 'text-slate-500' : 'font-semibold text-amber-700')}>
+          Soma da previsão: {somaPrevisao}
+          {somaPrevisao !== totalN && ` (o total informado é ${totalN})`}
+          {somaPrevisao !== totalN && somaPrevisao > 0 && (
+            <button type="button" className="ml-2 font-semibold text-secundaria underline" onClick={() => setTotal(String(somaPrevisao))}>
+              Usar a soma como total
+            </button>
+          )}
+        </p>
+      </fieldset>
+      {erro && <Aviso tipo="erro">{erro}</Aviso>}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Botao onClick={salvar} carregando={salvando}><Save className="size-4" aria-hidden /> Salvar</Botao>
+        <Botao variante="fantasma" onClick={aoCancelar} disabled={salvando}>Cancelar</Botao>
+      </div>
     </div>
   );
 }
@@ -223,14 +335,21 @@ export default function Resumo({ ctx }: { ctx: ContextoPainel }) {
       const doHorario = naVan.filter((i) => i.horario_van_ida === h);
       return { titulo: h ? `Sexta às ${h}` : 'Horário não informado', total: doHorario.length, linhas: contar(doHorario, nomePonto) };
     });
+    const demais = ctx.evento?.demais_localidades ?? DEMAIS_VAZIO;
+    // Chegada: quem se inscreveu pelo app + a previsão das demais localidades.
+    const porChegada = (Object.entries(CHEGADAS) as [ChaveChegada, string][]).map(([k, c]) => ({
+      rotulo: rotuloChegada(c),
+      app: base.filter((i) => i.chegada === c).length,
+      demais: demais.chegadas[k],
+    }));
     return {
-      ativas: vivas.length,
+      daRegiao: base.length,
+      demais,
       pendentes: lista.filter((i) => i.status === 'Pendente').length,
       confirmadas: lista.filter((i) => i.status === 'Confirmada').length,
       canceladas: lista.filter((i) => i.status === 'Cancelada' || i.status === 'Recusada').length,
-      chegadas: Object.values(CHEGADAS).map(
-        (c) => [c.replace('Chegarei ', '').replace(/^./, (l) => l.toUpperCase()), base.filter((i) => i.chegada === c).length] as [string, number],
-      ),
+      porChegada,
+      chegadas: porChegada.map((c) => [c.rotulo, c.app + c.demais] as [string, number]),
       naVan: naVan.length,
       vanIda,
       volta: contar(base.filter((i) => i.volta_van === 'Sim'), (i) => i.municipio_desembarque),
@@ -248,9 +367,24 @@ export default function Resumo({ ctx }: { ctx: ContextoPainel }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lista, soConfirmadas, ctx.publico, ctx.evento]);
 
+  const regiao = ctx.evento?.regiao || 'Grande Vitória';
+  const eventoId = ctx.evento?.id;
+  const podeEditarDemais = ctx.pode('menu_eventos') && !!eventoId;
+
   // Todos os cards, na ordem padrão.
   const cardsPadrao: Card[] = useMemo(() => {
     if (!dados) return [];
+    const salvarDemais = podeEditarDemais
+      ? async (d: DemaisLocalidades) => {
+          await chamar('PUT', '/admin/eventos/demais-localidades', { id: eventoId, demais_localidades: d });
+          await ctx.recarregarEventos();
+          setMensagem({ tipo: 'sucesso', texto: 'Números das demais localidades salvos.' });
+        }
+      : undefined;
+    const detalheChegada = dados.demais.total || somaChegadas(dados.demais)
+      ? Object.fromEntries(dados.porChegada.map((c) => [c.rotulo, `${c.app} ${regiao} · ${c.demais} demais localidades`]))
+      : undefined;
+    const totalGeral = dados.daRegiao + dados.demais.total;
     const totalVolta = soma(dados.volta);
     const relVanIda: LinhaRelatorio[] = dados.vanIda.length
       ? [
@@ -264,15 +398,30 @@ export default function Resumo({ ctx }: { ctx: ContextoPainel }) {
     return [
       {
         id: "numeros", secao: "visao", titulo: "Números do evento", colunas: ["Situação", "Inscrições"], largo: true,
-        tela: <Numeros ativasN={dados.ativas} pendentes={dados.pendentes} confirmadas={dados.confirmadas} canceladas={dados.canceladas} />,
+        tela: (
+          <Numeros regiao={regiao} daRegiao={dados.daRegiao} demais={dados.demais} pendentes={dados.pendentes}
+            confirmadas={dados.confirmadas} canceladas={dados.canceladas} soConfirmadas={soConfirmadas} aoSalvarDemais={salvarDemais} />
+        ),
         relatorio: [
-          { rotulo: 'Inscrições ativas', valor: dados.ativas },
-          { rotulo: 'Pendentes', valor: dados.pendentes },
-          { rotulo: 'Confirmadas', valor: dados.confirmadas },
-          { rotulo: 'Canceladas ou recusadas', valor: dados.canceladas },
+          { rotulo: 'Total de inscritos', valor: totalGeral, total: true },
+          { rotulo: `Total ${regiao}`, valor: dados.daRegiao },
+          { rotulo: 'Total demais localidades', valor: dados.demais.total },
         ],
       },
-      { id: "chegada", secao: "transporte", titulo: "Horário de chegada", colunas: ["Opção de chegada", "Pessoas"], tela: <Barras linhas={dados.chegadas} total />, relatorio: linhasSimples(dados.chegadas) },
+      {
+        id: "chegada", secao: "transporte", titulo: "Horário de chegada", colunas: ["Opção de chegada", "Pessoas"],
+        tela: <Barras linhas={dados.chegadas} total detalhe={detalheChegada} />,
+        relatorio: detalheChegada
+          ? [
+              ...dados.porChegada.flatMap((c) => [
+                { rotulo: c.rotulo, valor: c.app + c.demais, grupo: true },
+                { rotulo: regiao, valor: c.app },
+                { rotulo: 'Demais localidades', valor: c.demais },
+              ]),
+              { rotulo: 'Total', valor: soma(dados.chegadas), total: true },
+            ]
+          : linhasSimples(dados.chegadas),
+      },
       {
         id: "van_ida", secao: "transporte", titulo: "Van na ida", colunas: ["Horário e ponto de embarque", "Pessoas"],
         tela: <Grupos grupos={dados.vanIda} lugares={lugares} />, relatorio: relVanIda,
@@ -289,7 +438,8 @@ export default function Resumo({ ctx }: { ctx: ContextoPainel }) {
         id: `extra:${e.chave}`, secao: "extras" as IdSecao, titulo: e.titulo, colunas: ["Resposta", "Pessoas"] as [string, string], tela: <Etiquetas linhas={e.linhas} />, relatorio: linhasSimples(e.linhas, false),
       })),
     ];
-  }, [dados, lugares]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dados, lugares, regiao, eventoId, podeEditarDemais, soConfirmadas]);
 
   // Selo "N vans de 14" no topo dos cards de van.
   const extraDoCard = (id: string): ReactNode => {
@@ -310,7 +460,20 @@ export default function Resumo({ ctx }: { ctx: ContextoPainel }) {
   // ------------------------------------------------ ações
   const exportarExcel = () =>
     baixarExcel(`resumo-${ctx.evento?.nome ?? 'evento'}.xlsx`, [
-      { nome: 'Chegadas', cabecalho: ['Chegada', 'Pessoas'], linhas: dados.chegadas },
+      {
+        nome: 'Números',
+        cabecalho: ['Item', 'Pessoas'],
+        linhas: [
+          ['Total de inscritos', dados.daRegiao + dados.demais.total],
+          [`Total ${regiao}`, dados.daRegiao],
+          ['Total demais localidades', dados.demais.total],
+        ],
+      },
+      {
+        nome: 'Chegadas',
+        cabecalho: ['Chegada', regiao, 'Demais localidades', 'Total'],
+        linhas: dados.porChegada.map((c) => [c.rotulo, c.app, c.demais, c.app + c.demais]),
+      },
       {
         nome: 'Van na ida',
         cabecalho: ['Horário', 'Ponto de embarque', 'Pessoas'],
@@ -407,10 +570,9 @@ export default function Resumo({ ctx }: { ctx: ContextoPainel }) {
         logo: aparencia?.logo ?? '',
         numeros: escolhidos.has('numeros')
           ? [
-              { rotulo: 'Inscrições ativas', valor: dados.ativas, tom: 'texto' },
-              { rotulo: 'Pendentes', valor: dados.pendentes, tom: 'aviso' },
-              { rotulo: 'Confirmadas', valor: dados.confirmadas, tom: 'sucesso' },
-              { rotulo: 'Canceladas ou recusadas', valor: dados.canceladas, tom: 'neutro' },
+              { rotulo: 'Total de inscritos', valor: dados.daRegiao + dados.demais.total, tom: 'texto' },
+              { rotulo: `Total ${regiao}`, valor: dados.daRegiao, tom: 'sucesso' },
+              { rotulo: 'Total demais localidades', valor: dados.demais.total, tom: 'aviso' },
             ]
           : [],
         // Os números já aparecem nas caixas do topo: a tabela deles não se repete.
@@ -578,6 +740,6 @@ export default function Resumo({ ctx }: { ctx: ContextoPainel }) {
         );
       })}
 
-      <p className="text-sm text-slate-500">Quem vai de van entra no horário de chegada da van escolhida. Vans calculadas com {lugares} lugares cada.</p>    </div>
+      <p className="text-sm text-slate-500">Quem vai de van entra no horário de chegada da van escolhida. Vans calculadas com {lugares} lugares cada. Os números das demais localidades são os informados pela organização e entram nos totais mesmo com o filtro "Só confirmadas".</p>    </div>
   );
 }

@@ -16,6 +16,8 @@ export interface LinhaTabela {
   celulas: (string | number)[];
   grupo?: boolean;
   total?: boolean;
+  /** Linha pintada de amarelo (ex.: 18 anos ou menos). */
+  destaque?: boolean;
 }
 
 export interface BlocoRelatorio {
@@ -50,6 +52,8 @@ export interface DadosRelatorio {
   logo: string; // data URL ou vazio
   numeros: NumeroRelatorio[];
   blocos: BlocoRelatorio[];
+  /** Folha deitada, para tabelas com muitas colunas. */
+  paisagem?: boolean;
   arquivo: string;
 }
 
@@ -99,7 +103,7 @@ export async function gerarRelatorioPdf(d: DadosRelatorio): Promise<void> {
   };
   const corDoTom = { texto: C.texto, aviso: C.aviso, sucesso: C.sucesso, neutro: C.suave };
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const doc = new jsPDF({ orientation: d.paisagem ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 12;
@@ -228,6 +232,8 @@ export async function gerarRelatorioPdf(d: DadosRelatorio): Promise<void> {
         if (l.grupo) {
           c.cell.styles.fillColor = C.grupo;
           c.cell.styles.fontStyle = 'bold';
+        } else if (l.destaque) {
+          c.cell.styles.fillColor = [254, 240, 138]; // amarelo
         } else if (l.total) {
           c.cell.styles.fontStyle = 'bold';
           c.cell.styles.fillColor = [255, 255, 255];

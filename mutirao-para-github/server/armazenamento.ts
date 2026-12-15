@@ -21,7 +21,7 @@ export const ABAS = {
   ],
   Eventos: [
     'id', 'nome', 'data', 'local', 'regiao', 'situacao', 'horarios_van', 'lugares_van',
-    'aviso_inscricao', 'aviso_volta', 'link_grupo', 'criado_em',
+    'aviso_inscricao', 'aviso_volta', 'link_grupo', 'criado_em', 'demais_localidades',
   ],
   Usuarios: [
     'login', 'cpf', 'nome', 'perfil', 'senha_hash', 'trocar_senha', 'tentativas', 'bloqueado_ate',

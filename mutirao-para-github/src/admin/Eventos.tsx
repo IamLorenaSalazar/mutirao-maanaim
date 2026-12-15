@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
-import { CHEGADAS, type Evento } from '../../shared/tipos';
+import { CHEGADAS, DEMAIS_VAZIO, type Evento } from '../../shared/tipos';
 import { dataISOparaBR } from '../../shared/validacao';
 import { chamar, ErroApi, mensagemDe } from '../api';
 import { AreaTexto, Aviso, Botao, Campo, Cartao, Entrada, Escolha, Selecao } from '../components/ui';
@@ -22,6 +22,7 @@ const NOVO: Evento = {
     'As confirmações serão feitas após a data limite de inscrição. A confirmação será enviada no grupo de WhatsApp, com a listagem oficial.',
   aviso_volta: '',
   link_grupo: '',
+  demais_localidades: DEMAIS_VAZIO,
   criado_em: '',
 };
 

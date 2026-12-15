@@ -70,7 +70,8 @@ export function idadeEm(nascimento: Date, referencia: Date): number {
   return idade;
 }
 
-export function erroNascimento(valor: string, dataEvento: string): string {
+/** `exigirMaioridade`: falso na inscrição avulsa feita pelo Administrador (sem bloqueio de idade). */
+export function erroNascimento(valor: string, dataEvento: string, exigirMaioridade = true): string {
   const d = somenteDigitos(valor);
   if (!d) return 'Informe sua data de nascimento';
   if (d.length < 8) return 'Data incompleta. Use dia/mês/ano, ex.: 25/03/1990';
@@ -80,7 +81,7 @@ export function erroNascimento(valor: string, dataEvento: string): string {
   if (nasc > hoje) return 'A data não pode ser no futuro';
   if (nasc.getUTCFullYear() < 1900) return 'Confira o ano de nascimento';
   const evento = lerDataISO(dataEvento) ?? hoje;
-  if (idadeEm(nasc, evento) < 18) return 'É preciso ter 18 anos ou mais no dia do mutirão';
+  if (exigirMaioridade && idadeEm(nasc, evento) < 18) return 'É preciso ter 18 anos ou mais no dia do mutirão';
   return '';
 }
 

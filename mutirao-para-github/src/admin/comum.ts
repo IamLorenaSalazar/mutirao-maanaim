@@ -45,14 +45,21 @@ export const ativas = (l: Inscricao[]) => l.filter((i) => i.status !== 'Cancelad
 export const horaCurta = (d: Date | null) => (d ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
 
 /** Baixa um arquivo .xlsx com uma ou mais abas. */
-export async function baixarExcel(nomeArquivo: string, abas: { nome: string; cabecalho: string[]; linhas: (string | number)[][] }[]) {
+export async function baixarExcel(
+  nomeArquivo: string,
+  /** `destaques`: índices das linhas pintadas de amarelo. */
+  abas: { nome: string; cabecalho: string[]; linhas: (string | number)[][]; destaques?: number[] }[],
+) {
   const { default: escreverExcel } = await import('write-excel-file/browser');
   const negrito = { fontWeight: 'bold' as const, backgroundColor: '#E8EAF6' };
   const folhas = abas.map((a) => ({
     sheet: a.nome.slice(0, 31).replace(/[\/?*[\]:]/g, '-'),
     data: [
       a.cabecalho.map((c) => ({ value: c, ...negrito })),
-      ...a.linhas.map((l) => l.map((v) => ({ value: v === '' ? null : v }))),
+      ...a.linhas.map((l, n) => {
+        const amarelo = a.destaques?.includes(n) ? { backgroundColor: '#FEF08A' } : {};
+        return l.map((v) => ({ value: v === '' ? null : v, ...amarelo }));
+      }),
     ],
     columns: a.cabecalho.map((c, i) => ({
       width: Math.min(45, Math.max(10, c.length + 2, ...a.linhas.map((l) => String(l[i] ?? '').length + 2))),

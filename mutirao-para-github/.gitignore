@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.netlify/
+.data/
+.env
+.env.local
+*.log
+.data-teste/
+segredo-netlify.txt

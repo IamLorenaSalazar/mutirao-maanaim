@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Download, FileText, MessageCircle, RefreshCw } from 'lucide-react';
-import { PERFIL_ADMIN } from '../../shared/tipos';
+import { DEMAIS_VAZIO, PERFIL_ADMIN } from '../../shared/tipos';
 import { dataISOparaBR, somenteDigitos } from '../../shared/validacao';
 import { chamar, mensagemDe } from '../api';
 import { Aviso, Botao, Campo, Carregando, Cartao, Selecao } from '../components/ui';
@@ -165,6 +165,8 @@ export default function Consultar({ ctx }: { ctx: ContextoPainel }) {
       const aparencia = ctx.publico?.aparencia;
       const corPrimaria = aparencia?.cor_primaria ?? '#003366';
       const secundaria = aparencia?.cor_secundaria ?? '';
+      const demais = ctx.evento?.demais_localidades ?? DEMAIS_VAZIO;
+      const regiao = ctx.evento?.regiao || 'Grande Vitória';
       // Todas as equipes: uma tabela por equipe (a equipe vai no título). Uma equipe: a tabela da tela.
       const grupos = todas
         ? [...new Set(ordenadas.map(equipeDe))].map((e) => ({ equipe: e, lista: ordenadas.filter((p) => equipeDe(p) === e) }))
@@ -181,10 +183,16 @@ export default function Consultar({ ctx }: { ctx: ContextoPainel }) {
         corPrimaria,
         corDestaque: secundaria && secundaria.toLowerCase() !== corPrimaria.toLowerCase() ? secundaria : '#E3B95B',
         logo: aparencia?.logo ?? '',
-        numeros: [
-          { rotulo: 'Pessoas inscritas', valor: ordenadas.length, tom: 'texto' },
-          ...(todas ? [{ rotulo: 'Equipes com inscritos', valor: grupos.length, tom: 'neutro' as const }] : []),
-        ],
+        // Todas as equipes: os mesmos totais do Resumo (com as demais localidades) + quantas equipes têm inscritos.
+        // Uma equipe só: as demais localidades não são divididas por equipe, então fica só a contagem dela.
+        numeros: todas
+          ? [
+              { rotulo: 'Total de inscritos', valor: ordenadas.length + demais.total, tom: 'texto' },
+              { rotulo: `Total ${regiao}`, valor: ordenadas.length, tom: 'sucesso' },
+              { rotulo: 'Total demais localidades', valor: demais.total, tom: 'aviso' },
+              { rotulo: 'Total de equipes', valor: grupos.length, tom: 'neutro' },
+            ]
+          : [{ rotulo: 'Pessoas inscritas', valor: ordenadas.length, tom: 'texto' }],
         blocos: grupos.map((g) => ({
           secao: todas ? 'Equipes' : 'Equipe',
           titulo: `${g.equipe} (${g.lista.length} ${g.lista.length === 1 ? 'pessoa' : 'pessoas'})`,

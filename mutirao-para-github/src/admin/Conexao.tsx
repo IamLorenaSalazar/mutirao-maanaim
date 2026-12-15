@@ -184,6 +184,9 @@ function ConexaoScript({ estado, aoSalvar }: { estado: Estado; aoSalvar: (r: { t
     }
   });
   const [url, setUrl] = useState(jaSalvo ? estado.url : '');
+  /** Token de um script que já está instalado (ex.: o mesmo do site publicado), colado à mão. */
+  const [colarToken, setColarToken] = useState(false);
+  const [tokenColado, setTokenColado] = useState('');
   const [verCodigo, setVerCodigo] = useState(false);
   const [copiado, setCopiado] = useState('');
   const [erros, setErros] = useState<Record<string, string>>({});
@@ -223,7 +226,7 @@ function ConexaoScript({ estado, aoSalvar }: { estado: Estado; aoSalvar: (r: { t
     setErros({});
     setMsg(null);
     try {
-      const corpo = { metodo: 'appsscript', url: url.trim(), token };
+      const corpo = { metodo: 'appsscript', url: url.trim(), token: token || (colarToken ? tokenColado.trim() : '') };
       if (acao === 'testar') {
         const r = await chamar<{ titulo: string }>('POST', '/admin/conexao/testar', corpo);
         setMsg({ tipo: 'sucesso', texto: `Conexão funcionando com a planilha “${r.titulo}”. As abas foram conferidas. Agora clique em Salvar conexão.` });
@@ -308,10 +311,29 @@ function ConexaoScript({ estado, aoSalvar }: { estado: Estado; aoSalvar: (r: { t
                 <Copy className="size-4" aria-hidden /> {copiado === 'token' ? 'Copiado' : 'Copiar'}
               </Botao>
             </div>
+          ) : colarToken ? (
+            <div className="space-y-2">
+              <Entrada
+                id="cx-token-colado"
+                type="password"
+                autoComplete="off"
+                placeholder="Cole aqui o token do script que já está na planilha"
+                value={tokenColado}
+                onChange={(e) => setTokenColado(e.target.value)}
+              />
+              <button type="button" className="text-sm font-semibold text-slate-600 underline underline-offset-4" onClick={() => { setColarToken(false); setTokenColado(''); }}>
+                Cancelar e manter o token salvo
+              </button>
+            </div>
           ) : (
-            <p className="flex items-center gap-1.5 rounded-xl border-2 border-slate-200 bg-slate-50 px-4 py-3 text-slate-600">
-              <CheckCircle2 className="size-4 text-emerald-600" aria-hidden /> Token salvo (oculto por segurança)
-            </p>
+            <div className="space-y-2">
+              <p className="flex items-center gap-1.5 rounded-xl border-2 border-slate-200 bg-slate-50 px-4 py-3 text-slate-600">
+                <CheckCircle2 className="size-4 text-emerald-600" aria-hidden /> Token salvo (oculto por segurança)
+              </p>
+              <button type="button" className="text-sm font-semibold text-primaria underline underline-offset-4" onClick={() => setColarToken(true)}>
+                Colar token existente
+              </button>
+            </div>
           )}
         </Campo>
         {token && jaSalvo && (

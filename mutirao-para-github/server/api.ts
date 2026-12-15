@@ -9,7 +9,7 @@ import {
   cookieSessao, cookieSair, lerCookie, NOME_COOKIE, DURACAO_SESSAO,
 } from './seguranca';
 import {
-  APARENCIA_PADRAO, CHEGADAS, CHEGADAS_SEXTA, lerOrdemResumo, MENUS, PERFIL_ADMIN, PERFIL_VISUALIZADOR, PERMISSOES,
+  APARENCIA_PADRAO, CHEGADAS, CHEGADAS_SEXTA, DEMAIS_VAZIO, lerDemais, lerOrdemResumo, MENUS, PERFIL_ADMIN, PERFIL_VISUALIZADOR, PERMISSOES,
   STATUS, TIPOS_IDA, TIPOS_LISTA, TODAS_PERMISSOES, CAMPOS_IDENTIDADE, lerPermissoes,
   type Aparencia, type DadosInscricao, type Evento, type Inscricao, type Permissao, type Perfil,
   type PontoEmbarque, type Sessao, type TipoLista, type UsuarioPublico,
@@ -89,6 +89,7 @@ function lerEvento(l: Linha): Evento {
     aviso_inscricao: l.aviso_inscricao,
     aviso_volta: l.aviso_volta,
     link_grupo: l.link_grupo,
+    demais_localidades: lerDemais(l.demais_localidades),
     criado_em: l.criado_em,
   };
 }
@@ -98,6 +99,7 @@ function eventoParaLinha(e: Evento): Record<string, string> {
     ...Object.fromEntries(Object.entries(e).map(([k, v]) => [k, String(v ?? '')])),
     horarios_van: JSON.stringify(e.horarios_van),
     lugares_van: String(e.lugares_van),
+    demais_localidades: JSON.stringify(e.demais_localidades),
   };
 }
 
@@ -351,6 +353,8 @@ function validarInscricao(
   listas: Record<TipoLista, string[]>,
   pontos: PontoEmbarque[],
   campos: CampoExtra[] = [],
+  /** Inscrição avulsa do Administrador: sem o bloqueio de menores de 18 e com os dados da igreja opcionais. */
+  avulsa = false,
 ): Record<string, string> {
   const erros: Record<string, string> = {};
   const r: Record<string, string> = {};
@@ -365,23 +369,29 @@ function validarInscricao(
   r.cpf = formatarCPF(String(d.cpf ?? ''));
   marcar('cpf', erroCPF(r.cpf));
   r.nascimento = String(d.nascimento ?? '').slice(0, 10);
-  marcar('nascimento', erroNascimento(r.nascimento, evento.data));
+  marcar('nascimento', erroNascimento(r.nascimento, evento.data, !avulsa));
 
   r.voluntario = d.voluntario === 'Sim' || d.voluntario === 'Não' ? d.voluntario : '';
   marcar('voluntario', r.voluntario ? '' : 'Responda se já é voluntário');
   r.equipe = r.voluntario === 'Sim' ? limitar(d.equipe) : '';
   if (r.voluntario === 'Sim' && !listas.equipe.includes(r.equipe)) marcar('equipe', 'Escolha sua equipe');
 
+  // Na inscrição avulsa os dados da igreja podem ficar em branco; o que for preenchido ainda é conferido.
+  const igrejaObrigatoria = !avulsa;
   r.igreja = limitar(d.igreja).toUpperCase();
-  marcar('igreja', r.igreja ? '' : 'Informe o nome da sua igreja');
+  if (igrejaObrigatoria) marcar('igreja', r.igreja ? '' : 'Informe o nome da sua igreja');
   r.municipio_igreja = limitar(d.municipio_igreja);
-  marcar('municipio_igreja', listas.municipio_igreja.includes(r.municipio_igreja) ? '' : 'Escolha o município');
+  if (igrejaObrigatoria || r.municipio_igreja) {
+    marcar('municipio_igreja', listas.municipio_igreja.includes(r.municipio_igreja) ? '' : 'Escolha o município');
+  }
   r.pastor = limitar(d.pastor).toUpperCase();
-  marcar('pastor', r.pastor ? '' : 'Informe o nome do pastor');
+  if (igrejaObrigatoria) marcar('pastor', r.pastor ? '' : 'Informe o nome do pastor');
   r.celular_pastor = formatarTelefone(String(d.celular_pastor ?? ''));
-  marcar('celular_pastor', erroCelular(r.celular_pastor));
+  marcar('celular_pastor', erroCelular(r.celular_pastor, igrejaObrigatoria));
   r.funcao_igreja = limitar(d.funcao_igreja);
-  marcar('funcao_igreja', listas.funcao_igreja.includes(r.funcao_igreja) ? '' : 'Escolha sua função');
+  if (igrejaObrigatoria || r.funcao_igreja) {
+    marcar('funcao_igreja', listas.funcao_igreja.includes(r.funcao_igreja) ? '' : 'Escolha sua função');
+  }
 
   const pontosAtivos = pontos.filter((p) => p.ativo);
   r.tipo_ida = limitar(d.tipo_ida);
@@ -547,7 +557,7 @@ const rotas: Record<string, Rota> = {
     const eventos = base.eventos
       .filter((e) => e.situacao === 'Aberto' || e.data >= ontem)
       .sort((a, b) => a.data.localeCompare(b.data))
-      .map(({ criado_em, link_grupo, ...e }) => ({ ...e, link_grupo: '' }));
+      .map(({ criado_em, link_grupo, ...e }) => ({ ...e, link_grupo: '', demais_localidades: DEMAIS_VAZIO }));
     const aparencia = verLinks ? base.aparencia : { ...base.aparencia, link_grupo_padrao: '' };
     return resposta(
       { ...base, aparencia, eventos, pontos: base.pontos.filter((p) => p.ativo), campos: base.campos.filter((c) => c.ativo) },
@@ -801,6 +811,7 @@ const rotas: Record<string, Rota> = {
       aviso_inscricao: String(e.aviso_inscricao ?? '').slice(0, 2000),
       aviso_volta: String(e.aviso_volta ?? '').slice(0, 2000),
       link_grupo: String(e.link_grupo ?? '').trim().slice(0, 300),
+      demais_localidades: DEMAIS_VAZIO,
       criado_em: '',
     };
     if (!evento.nome) erros.nome = 'Informe o nome do evento';
@@ -812,11 +823,24 @@ const rotas: Record<string, Rota> = {
     const atual = linhas.find((l) => l.id === evento.id);
     if (atual) {
       evento.criado_em = atual.criado_em;
+      // Os números das demais localidades são editados no Resumo: o cadastro do evento não mexe neles.
+      evento.demais_localidades = lerDemais(atual.demais_localidades);
       await db().atualizar('Eventos', Number(atual._linha), eventoParaLinha(evento));
     } else {
       evento.criado_em = agoraBR();
       await db().adicionar('Eventos', [eventoParaLinha(evento)]);
     }
+    return resposta(evento);
+  },
+
+  'PUT /admin/eventos/demais-localidades': async ({ req, corpo }) => {
+    exigir(await sessaoAtual(req), 'menu_eventos');
+    const linhas = await db().lerFresco('Eventos');
+    const atual = linhas.find((l) => l.id && l.id === corpo.id);
+    if (!atual) throw new ErroHttp(404, 'Evento não encontrado. Recarregue a página.');
+    const evento = lerEvento(atual);
+    evento.demais_localidades = lerDemais(corpo.demais_localidades);
+    await db().atualizar('Eventos', Number(atual._linha), eventoParaLinha(evento));
     return resposta(evento);
   },
 
@@ -840,7 +864,7 @@ const rotas: Record<string, Rota> = {
   },
 
   'GET /admin/inscricoes': async ({ req, url }) => {
-    const s = exigir(await sessaoAtual(req), 'menu_resumo', 'menu_inscricoes', 'menu_vans');
+    const s = exigir(await sessaoAtual(req), 'menu_resumo', 'menu_inscricoes', 'menu_vans', 'menu_relatorios');
     const eventoId = url.searchParams.get('evento_id');
     const linhas = await db().ler('Inscricoes');
     const ver = s.permissoes.includes('ver_dados_pessoais');
@@ -891,6 +915,95 @@ const rotas: Record<string, Rota> = {
     }
     await db().atualizarVarias('Inscricoes', itens);
     return resposta({ alteradas: itens.length });
+  },
+
+  // Inscrição avulsa feita pelo Administrador: os mesmos dados do formulário público,
+  // sem bloqueio de idade e mesmo com o evento fechado. CPF repetido no evento continua sendo recusado.
+  'POST /admin/inscricoes/nova': async ({ req, corpo }) => {
+    const s = exigir(await sessaoAtual(req));
+    if (s.perfil !== PERFIL_ADMIN) throw new ErroHttp(403, 'Só o perfil Administrador pode fazer inscrições avulsas.');
+    const base = await carregarBase();
+    const evento = buscarEvento(base.eventos, corpo.evento_id);
+    const dados = validarInscricao(corpo.dados ?? {}, evento, base.listas, base.pontos, base.campos, true);
+    const agora = agoraBR();
+    const linha: Record<string, string> = {
+      ...dados,
+      id: /^[0-9a-f-]{36}$/i.test(corpo.id_cliente ?? '') ? corpo.id_cliente : randomUUID(),
+      evento_id: evento.id,
+      criado_em: agora,
+      atualizado_em: agora,
+      status: 'Pendente',
+      van_ida: '',
+      van_volta: '',
+      observacao_admin: limitar(`Inscrição avulsa feita por ${s.nome}`, 500),
+    };
+    const r = await db().adicionarUnico('Inscricoes', linha, [
+      { colunas: ['id'] },
+      { colunas: ['evento_id', 'cpf'], exceto: { coluna: 'status', valor: 'Cancelada' } },
+    ]);
+    if (!r.ok) {
+      // Mesmo envio repetido (internet caiu e tentou de novo): devolve o que já está gravado.
+      if (r.regra === 0) return resposta(inscricaoParaPainel(r.existente, true));
+      throw new ErroHttp(409, `Este CPF já tem inscrição neste evento (${r.existente.nome}). Procure pelo nome na lista para alterar.`, { cpf: 'CPF já inscrito neste evento' });
+    }
+    return resposta(inscricaoParaPainel(linha, true), 201);
+  },
+
+  // A organização corrige equipe e transporte de ida de uma inscrição (mesmo com o evento fechado).
+  'PUT /admin/inscricoes/dados': async ({ req, corpo }) => {
+    const s = exigir(await sessaoAtual(req), 'editar_inscricoes');
+    const base = await carregarBase();
+    const inscricoes = await db().lerFresco('Inscricoes');
+    const atual = [...inscricoes].reverse().find((i) => i.id && i.id === corpo.id);
+    if (!atual) throw new ErroHttp(404, 'Inscrição não encontrada. Clique em Atualizar.');
+    const evento = buscarEvento(base.eventos, atual.evento_id);
+    const d = corpo.dados ?? {};
+    const erros: Record<string, string> = {};
+    const { _linha, ...linha } = atual;
+
+    // Equipe: uma da lista (ou a que a pessoa já tinha) ou vazio = sem equipe.
+    const equipe = limitar(d.equipe);
+    if (equipe && !base.listas.equipe.includes(equipe) && equipe !== atual.equipe) erros.equipe = 'Escolha uma equipe da lista';
+    linha.equipe = equipe;
+
+    // Ida: as mesmas regras da inscrição. Pontos desativados continuam valendo para quem já estava neles.
+    const tipo = limitar(d.tipo_ida);
+    linha.horario_van_ida = '';
+    linha.municipio_embarque = '';
+    linha.ponto_embarque = '';
+    linha.chegada = '';
+    if (tipo === TIPOS_IDA.van) {
+      const h = evento.horarios_van.find((x) => x.hora === d.horario_van_ida);
+      if (!h) erros.horario_van_ida = 'Escolha o horário da van';
+      else {
+        linha.horario_van_ida = h.hora;
+        linha.chegada = h.chegada;
+      }
+      linha.municipio_embarque = limitar(d.municipio_embarque);
+      linha.ponto_embarque = limitar(d.ponto_embarque, 200);
+      const valePonto = (p: { municipio: string; nome: string; ativo: boolean }) =>
+        p.ativo || (p.municipio === atual.municipio_embarque && p.nome === atual.ponto_embarque);
+      if (!base.pontos.some((p) => valePonto(p) && p.municipio === linha.municipio_embarque)) erros.municipio_embarque = 'Escolha o município';
+      else if (!base.pontos.some((p) => valePonto(p) && p.municipio === linha.municipio_embarque && p.nome === linha.ponto_embarque)) {
+        erros.ponto_embarque = 'Escolha o ponto de embarque';
+      }
+    } else if (tipo === TIPOS_IDA.propriaSexta) {
+      linha.chegada = CHEGADAS_SEXTA.includes(d.chegada) ? String(d.chegada) : '';
+      if (!linha.chegada) erros.chegada = 'Escolha o horário de chegada';
+    } else if (tipo === TIPOS_IDA.propriaSabado) {
+      linha.chegada = CHEGADAS.sabadoCedo;
+    } else {
+      erros.tipo_ida = 'Escolha como vai chegar';
+    }
+    linha.tipo_ida = tipo;
+    linha.dia_chegada = linha.chegada ? (linha.chegada === CHEGADAS.sabadoCedo ? 'SÁBADO' : 'SEXTA') : '';
+    if (Object.keys(erros).length) throw new ErroHttp(422, 'Confira os campos destacados.', erros);
+
+    // Mudou de van ou de horário: a van da ida organizada antes não vale mais.
+    if (linha.tipo_ida !== atual.tipo_ida || linha.horario_van_ida !== atual.horario_van_ida) linha.van_ida = '';
+    linha.atualizado_em = agoraBR();
+    await db().atualizar('Inscricoes', Number(_linha), linha);
+    return resposta(inscricaoParaPainel(linha, s.permissoes.includes('ver_dados_pessoais')));
   },
 
   'GET /admin/listas': async ({ req }) => {

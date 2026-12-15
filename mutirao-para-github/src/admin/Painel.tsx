@@ -12,6 +12,7 @@ const Resumo = lazy(() => import('./Resumo'));
 const Inscricoes = lazy(() => import('./Inscricoes'));
 const Vans = lazy(() => import('./Vans'));
 const Consultar = lazy(() => import('./Consultar'));
+const Relatorios = lazy(() => import('./Relatorios'));
 const Visitas = lazy(() => import('./Visitas'));
 const Eventos = lazy(() => import('./Eventos'));
 const Listas = lazy(() => import('./Listas'));
@@ -354,6 +355,7 @@ function Area({ sessao, publico, aoMudarPublico, aoSair, aoEntrarDeNovo }: { ses
               {aba === 'resumo' && <Resumo ctx={ctx} />}
               {aba === 'inscricoes' && <Inscricoes ctx={ctx} />}
               {aba === 'consultar' && <Consultar ctx={ctx} />}
+              {aba === 'relatorios' && <Relatorios ctx={ctx} />}
               {aba === 'vans' && <Vans ctx={ctx} />}
             {aba === 'visitas' && <Visitas ctx={ctx} />}
               {aba === 'eventos' && <Eventos ctx={ctx} />}

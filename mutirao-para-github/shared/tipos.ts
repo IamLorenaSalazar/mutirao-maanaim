@@ -37,6 +37,7 @@ export const MENUS = {
   menu_inscricoes: 'Inscrições',
   menu_vans: 'Vans',
   menu_consultar: 'Consultar inscrições',
+  menu_relatorios: 'Relatórios',
   menu_visitas: 'Acompanhar visitas',
   menu_eventos: 'Eventos',
   menu_formulario: 'Perguntas extras',
@@ -50,10 +51,10 @@ export type Menu = keyof typeof MENUS;
 
 /** O que a pessoa pode fazer dentro dos menus. `menus`: em quais menus a opção faz diferença. */
 export const ACOES = {
-  ver_dados_pessoais: { rotulo: 'Ver CPF e data de nascimento completos', menus: ['menu_inscricoes', 'menu_vans'] },
+  ver_dados_pessoais: { rotulo: 'Ver CPF e data de nascimento completos', menus: ['menu_inscricoes', 'menu_vans', 'menu_relatorios'] },
   editar_inscricoes: { rotulo: 'Mudar status e observações das inscrições', menus: ['menu_inscricoes'] },
   editar_vans: { rotulo: 'Organizar quem vai em cada van', menus: ['menu_vans'] },
-  exportar: { rotulo: 'Baixar planilhas em Excel', menus: ['menu_resumo', 'menu_inscricoes', 'menu_vans', 'menu_consultar'] },
+  exportar: { rotulo: 'Baixar planilhas em Excel', menus: ['menu_resumo', 'menu_inscricoes', 'menu_vans', 'menu_consultar', 'menu_relatorios'] },
 } as const satisfies Record<string, { rotulo: string; menus: Menu[] }>;
 export type Acao = keyof typeof ACOES;
 
@@ -109,6 +110,36 @@ export interface HorarioVan {
   chegada: string; // uma das CHEGADAS
 }
 
+export type ChaveChegada = keyof typeof CHEGADAS;
+
+/** Voluntários de fora da região do evento, que não se inscrevem pelo app: números preenchidos no painel. */
+export interface DemaisLocalidades {
+  total: number;
+  /** Previsão de quantos chegam em cada horário (mesmas opções da inscrição). */
+  chegadas: Record<ChaveChegada, number>;
+}
+
+export const DEMAIS_VAZIO: DemaisLocalidades = {
+  total: 0,
+  chegadas: { sextaManha: 0, sextaTarde: 0, sextaNoite: 0, sabadoCedo: 0 },
+};
+
+/** Lê e limpa os números (da planilha ou do corpo da requisição). */
+export function lerDemais(valor: unknown): DemaisLocalidades {
+  let v: any = valor;
+  if (typeof v === 'string') {
+    try {
+      v = v ? JSON.parse(v) : {};
+    } catch {
+      v = {};
+    }
+  }
+  const n = (x: unknown) => Math.max(0, Math.min(100000, Math.floor(Number(x) || 0)));
+  const chegadas = { ...DEMAIS_VAZIO.chegadas };
+  for (const k of Object.keys(chegadas) as ChaveChegada[]) chegadas[k] = n(v?.chegadas?.[k]);
+  return { total: n(v?.total), chegadas };
+}
+
 export interface Evento {
   id: string;
   nome: string;
@@ -121,6 +152,7 @@ export interface Evento {
   aviso_inscricao: string;
   aviso_volta: string;
   link_grupo: string;
+  demais_localidades: DemaisLocalidades;
   criado_em: string;
 }
 
